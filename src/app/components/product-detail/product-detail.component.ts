@@ -10,8 +10,8 @@ import { Product } from '../../models/product.model';
   imports: [NgIf, NgFor, RouterLink, DecimalPipe, TitleCasePipe],
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      
-      <a  routerLink="/products"
+
+      <a routerLink="/products"
         class="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 transition-colors mb-8"
       >
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -78,6 +78,14 @@ import { Product } from '../../models/product.model';
 
           <p class="text-gray-600 leading-relaxed mb-8">{{ product()!.description }}</p>
 
+          <!-- Mensaje de feedback -->
+          <div *ngIf="wishlistMessage()" class="mb-4 px-4 py-2 rounded-xl text-sm font-medium"
+            [class]="wishlistSuccess()
+              ? 'bg-green-50 text-green-700 border border-green-200'
+              : 'bg-red-50 text-red-700 border border-red-200'">
+            {{ wishlistMessage() }}
+          </div>
+
           <div class="flex flex-col sm:flex-row gap-3 mt-auto">
             <button
               class="flex-1 bg-blue-500 hover:bg-blue-600 active:bg-blue-700 text-white font-semibold py-3 px-6 rounded-full transition-colors duration-200"
@@ -85,9 +93,14 @@ import { Product } from '../../models/product.model';
               Agregar al carrito
             </button>
             <button
-              class="flex-1 bg-white hover:bg-gray-50 text-gray-900 font-semibold py-3 px-6 rounded-full border border-gray-200 transition-colors duration-200"
+              (click)="toggleWishlist()"
+              [disabled]="wishlistLoading()"
+              class="flex-1 font-semibold py-3 px-6 rounded-full border transition-colors duration-200"
+              [class]="inWishlist()
+                ? 'bg-pink-50 hover:bg-pink-100 text-pink-600 border-pink-300'
+                : 'bg-white hover:bg-gray-50 text-gray-900 border-gray-200'"
             >
-              Guardar en favoritos
+              {{ wishlistLoading() ? 'Procesando...' : inWishlist() ? '♥ En favoritos' : '♡ Guardar en favoritos' }}
             </button>
           </div>
         </div>
@@ -99,6 +112,11 @@ export class ProductDetailComponent implements OnInit {
   product = signal<Product | null>(null);
   loading = signal(true);
   error = signal(false);
+
+  inWishlist = signal(false);
+  wishlistLoading = signal(false);
+  wishlistMessage = signal('');
+  wishlistSuccess = signal(false);
 
   constructor(
     private route: ActivatedRoute,
@@ -122,12 +140,65 @@ export class ProductDetailComponent implements OnInit {
       next: (product) => {
         this.product.set(product);
         this.loading.set(false);
+        this.checkWishlist(product.id);
       },
       error: () => {
         this.error.set(true);
         this.loading.set(false);
       },
     });
+  }
+
+  checkWishlist(productId: number): void {
+    this.productService.getWishlist().subscribe({
+      next: (items) => {
+        const exists = items.some(item => item.product.id === productId);
+        this.inWishlist.set(exists);
+      },
+      error: () => {}
+    });
+  }
+
+  toggleWishlist(): void {
+    const product = this.product();
+    if (!product) return;
+
+    this.wishlistLoading.set(true);
+    this.wishlistMessage.set('');
+
+    if (this.inWishlist()) {
+      this.productService.removeFromWishlist(product.id).subscribe({
+        next: () => {
+          this.inWishlist.set(false);
+          this.wishlistSuccess.set(true);
+          this.wishlistMessage.set('Eliminado de favoritos.');
+          this.wishlistLoading.set(false);
+          setTimeout(() => this.wishlistMessage.set(''), 3000);
+        },
+        error: () => {
+          this.wishlistSuccess.set(false);
+          this.wishlistMessage.set('Error al eliminar de favoritos.');
+          this.wishlistLoading.set(false);
+          setTimeout(() => this.wishlistMessage.set(''), 3000);
+        }
+      });
+    } else {
+      this.productService.addToWishlist(product.id).subscribe({
+        next: () => {
+          this.inWishlist.set(true);
+          this.wishlistSuccess.set(true);
+          this.wishlistMessage.set('¡Agregado a favoritos!');
+          this.wishlistLoading.set(false);
+          setTimeout(() => this.wishlistMessage.set(''), 3000);
+        },
+        error: () => {
+          this.wishlistSuccess.set(false);
+          this.wishlistMessage.set('Este producto ya está en favoritos.');
+          this.wishlistLoading.set(false);
+          setTimeout(() => this.wishlistMessage.set(''), 3000);
+        }
+      });
+    }
   }
 
   getStars(rate: number): boolean[] {
